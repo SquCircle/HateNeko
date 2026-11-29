@@ -389,18 +389,33 @@ function H:end_frame(dt)
   end
 end
 
--- 统一字体入口：随包字体（微软雅黑，含中文）→ 缺了才退回 LÖVE 默认字体
--- （默认字体不含 CJK，中文会画成方块）
--- 文字：LÖVE 的文字必须经过 Font 对象（不像 canvas 的 ctx.font 字符串）。
--- 官方做法是每次 fillText 现场栅格化；我们等价地只保留**一个基准字体**（128px），
--- 其它字号用**缩放绘制**。基准取大 → 绝大多数文字是"缩小"，清晰度反而更好。
+-- 统一字体入口（基准 128px，其它字号缩放绘制）：
+--   主字体 roboto.ttf；缺字时依次回退 shss.otf（Noto Sans CJK）→ emoji.ttf。
+--   （AtLua 组件用的是 At 自己的字体，不在这里改。）
 H.FONT_BASE = 128
+H.FONT_MAIN = "rt/fonts/roboto.ttf"
+H.FONT_FALLBACKS = { "rt/fonts/shss.otf", "rt/fonts/emoji.ttf" }
+
 function H:make_font(size)
   if self._base_font then return self._base_font end
-  local font
-  if love.filesystem.getInfo("rt/fonts/font.ttf") then
-    local ok, res = pcall(love.graphics.newFont, "rt/fonts/font.ttf", H.FONT_BASE)
-    if ok then font = res end
+  local function load_font(path)
+    if not love.filesystem.getInfo(path) then return nil end
+    local ok, f = pcall(love.graphics.newFont, path, H.FONT_BASE)
+    if ok and f then
+      pcall(function() f:setFilter("linear", "linear") end)
+      return f
+    end
+    return nil
+  end
+  local fallbacks = {}
+  for _, path in ipairs(H.FONT_FALLBACKS) do
+    local f = load_font(path)
+    if f then fallbacks[#fallbacks + 1] = f end
+  end
+  local font = load_font(H.FONT_MAIN)
+  if not font then
+    -- roboto 缺失：把第一个回退字体提为主字体
+    font = table.remove(fallbacks, 1)
   end
   if not font then
     local ok, res = pcall(love.graphics.newFont, H.FONT_BASE)
@@ -411,14 +426,10 @@ function H:make_font(size)
     font = ok and res or love.graphics.getFont()
   end
   pcall(function() font:setFilter("linear", "linear") end)
-  -- 备用显示字体：主字体（font.ttf）缺字时用 emoji.ttf 兜底（LÖVE 11.3+ 的 Font:setFallbacks）
-  if font and font.setFallbacks and love.filesystem.getInfo("rt/fonts/emoji.ttf") then
-    local okE, emoji = pcall(love.graphics.newFont, "rt/fonts/emoji.ttf", H.FONT_BASE)
-    if okE and emoji then
-      pcall(function() emoji:setFilter("linear", "linear") end)
-      pcall(font.setFallbacks, font, emoji)
-      self._emoji_font = emoji
-    end
+  -- LÖVE 11.3+：Font:setFallbacks(字体, ...) —— 主字体缺字时按顺序回退
+  if font and font.setFallbacks and #fallbacks > 0 then
+    local ok = pcall(font.setFallbacks, font, unpack(fallbacks))
+    if not ok then pcall(font.setFallbacks, font, fallbacks) end
   end
   self._base_font = font
   return font

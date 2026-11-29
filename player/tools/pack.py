@@ -161,7 +161,8 @@ def build_package(work, out, flags):
         for pat in (r'M\.assets = \{(.*?)\n\}', r'M\.audios = \{(.*?)\n\}'):
             mm = re.search(pat, src, re.S)
             if mm:
-                for k in re.findall(r'\["([0-9a-fA-F-]{8,})"\] = \{', mm.group(1)):
+                # 素材 id 不一定是 UUID（如 nekoc-background / eisei-song），表内所有键都要收
+                for k in re.findall(r'\["([^"]+)"\]\s*=\s*\{', mm.group(1)):
                     needed.add(k)
     print('作品引用素材 %d 个' % len(needed))
 
@@ -183,6 +184,9 @@ def build_package(work, out, flags):
         for dirpath, _, files in os.walk(base):
             for f in sorted(files):
                 if f == '.DS_Store':
+                    continue
+                # 旧默认字体已被 roboto/shss 取代（运行时不再加载），不再打进 .love
+                if dirname == 'rt' and os.path.relpath(os.path.join(dirpath, f), base) == 'fonts/font.ttf':
                     continue
                 full = os.path.join(dirpath, f)
                 rel = os.path.relpath(full, ROOT)
@@ -242,6 +246,10 @@ def build_package(work, out, flags):
             'icon_close.png', 'icon_clear.png')]
     missing_ui = [p for p in ui_required if p not in names]
     assert not missing_ui, '运行时 UI 资源缺失：%s' % ', '.join(missing_ui)
+    # 运行时字体链：roboto（主）→ shss（Noto Sans CJK）→ emoji（缺一不可，否则文字回退到 LÖVE 默认字体出现方块）
+    missing_fonts = [p for p in ('rt/fonts/roboto.ttf', 'rt/fonts/shss.otf', 'rt/fonts/emoji.ttf')
+                     if p not in names]
+    assert not missing_fonts, '运行时字体缺失：%s' % ', '.join(missing_fonts)
     nv = len(names)
     zv.close()
     shutil.move(tmp, out)

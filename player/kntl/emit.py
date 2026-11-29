@@ -6,6 +6,7 @@
 import math
 import re
 
+from . import asseturl
 from . import spec as Spec
 from . import support
 
@@ -49,9 +50,16 @@ def tonumber(v):
 
 
 def q(s):
-    """模拟 Lua 的 %q。"""
+    r"""模拟 Lua 的 %q。
+
+    UTF-16 孤立代理（U+D800..U+DFFF，JSON 里的 \ud800 之类）无法编码成 UTF-8：
+    直接写进生成源码会让 compile.py 的 src.encode("utf-8") 抛 UnicodeEncodeError。
+    Lua 字符串是字节串，这里按 WTF-8（surrogatepass）把代理编成 3 字节，
+    再用 Lua 的十进制转义 \ddd 写出——既保留原始字节，又保证生成文件是合法 UTF-8。
+    """
     out = ['"']
     for ch in str(s):
+        o = ord(ch)
         if ch == '"':
             out.append('\\"')
         elif ch == '\\':
@@ -62,10 +70,34 @@ def q(s):
             out.append('\\r')
         elif ch == '\0':
             out.append('\\0')
+        elif 0xD800 <= o <= 0xDFFF:
+            for b in ch.encode("utf-8", "surrogatepass"):
+                out.append('\\%d' % b)
         else:
             out.append(ch)
     out.append('"')
     return ''.join(out)
+
+
+def sanitize_surrogates(s):
+    """兜底：把仍残留在源码里的孤立 UTF-16 代理替换为 "?"。
+
+    正常字符串字面量已经由 q() 写成 Lua 十进制转义；这里防的是注释等
+    其它路径把孤立代理带进最终源码，导致 compile.py 写文件时 UnicodeEncodeError。
+    返回 (新源码, 替换个数)。
+    """
+    if not any(0xD800 <= ord(c) <= 0xDFFF for c in s):
+        return s, 0
+    out = []
+    n = 0
+    for c in s:
+        o = ord(c)
+        if 0xD800 <= o <= 0xDFFF:
+            out.append("?")
+            n += 1
+        else:
+            out.append(c)
+    return "".join(out), n
 
 
 def truthy(v):
@@ -284,8 +316,16 @@ def lua_ident_sanitize(name):
     return "".join(out)
 
 
+PROC_TABLE = "__PROCS"
+
+
 def proc_local_name(pid):
     return "proc_" + lua_ident_sanitize(pid)
+
+
+def proc_ref(pid):
+    """过程的引用代码：放进 __PROCS 表，避免主 chunk 的 200 个 local 上限。"""
+    return '%s["%s"]' % (PROC_TABLE, proc_local_name(pid))
 
 
 SKIP_PARAM = {"Label": True, "Icon": True}
@@ -336,8 +376,8 @@ def proc_call_code(node, ctx):
     if ctx.get("trampoline"):
         # th:call_proc(proc, self, params...)
         rest = args[1:]  # args[0] is th
-        return ctx["th_name"] + ":call_proc(" + proc_local_name(pid) + ", " + ", ".join(rest) + ")"
-    return proc_local_name(pid) + "(" + ", ".join(args) + ")"
+        return ctx["th_name"] + ":call_proc(" + proc_ref(pid) + ", " + ", ".join(rest) + ")"
+    return proc_ref(pid) + "(" + ", ".join(args) + ")"
 
 
 _CONST_NUM = re.compile(r'^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$')
@@ -750,7 +790,7 @@ def hat(node, ctx, owner_expr, out):
 # ---------------------------------------------------------------- 过程
 
 def procedure(proc, ctx, out):
-    name = proc_local_name(proc.get("id"))
+    name = proc_ref(proc.get("id"))
     params = proc.get("params") or []
     param_names = ["th", "self"]
     mapping = {}
@@ -802,18 +842,12 @@ def procedure(proc, ctx, out):
 # ---------------------------------------------------------------- 作品
 
 def _ext_of(url, default):
-    """落地扩展名。
+    """落地扩展名：与编译期下载/解码共用 asseturl.url_ext 的规则。
 
-    1) 先去查询串（?imageView 等）
-    2) **SVG 一律落成 .png**：编译期已按内在尺寸栅格化，运行时只认 .png
-       （曾经这里返回 svg → 运行时找 <id>.svg → 素材"全炸"）
+    - data URI：按 MIME 决定（图片/音频），SVG 统一落成 png（编译期已栅格化）
+    - 普通 URL：去查询串后取扩展名；svg → png
     """
-    base = str(url or "").split("?")[0].split("#")[0]
-    m = re.search(r'\.(\w+)$', base)
-    ext = (m.group(1) if m else default).lower()
-    if ext == "svg":
-        return "png"
-    return ext
+    return asseturl.url_ext(url, default)
 
 
 def _leaf_direct_calls(src):
@@ -830,11 +864,14 @@ def _leaf_direct_calls(src):
     leafs = set()
     i = 0
     while i < len(lines):
-        m = _re.match(r'^(proc_[0-9A-Za-z_]+) = function\(', lines[i])
+        # 兼容两种定义格式：
+        #   旧：proc_xxx = function(
+        #   新：__PROCS["proc_xxx"] = function(（避免主 chunk 的 200 local 上限）
+        m = _re.match(r'^(?:__PROCS\["([^"]+)"\]|(proc_[0-9A-Za-z_]+)) = function\(', lines[i])
         if not m:
             i += 1
             continue
-        name = m.group(1)
+        name = m.group(1) or m.group(2)
         j = i + 1
         while j < len(lines) and lines[j] != "end":
             j += 1
@@ -845,7 +882,9 @@ def _leaf_direct_calls(src):
     if not leafs:
         return src, 0
     for name in leafs:
-        src = src.replace("th:call_proc(%s, " % name, "%s(th, " % name)
+        # 两种引用都要替换：新表引用 + 旧裸名（保持 _leaf_direct_calls 兼容旧输入）
+        for ref in ('__PROCS["%s"]' % name, name):
+            src = src.replace("th:call_proc(%s, " % ref, "%s(th, " % ref)
     return src, len(leafs)
 
 
@@ -869,7 +908,9 @@ def compile_work(work, opts=None):
     proc_ids = sorted(procs.keys())
     if proc_ids:
         out.append("-- ===== 自定义积木（过程）=====")
-        out.append("local " + ", ".join(proc_local_name(i) for i in proc_ids))
+        # Lua 5.1 的主 chunk 最多 200 个 local：过程多的大型作品（如 riscv）
+        # 不能每个过程一个 local，统一放进 __PROCS 表（调用处也走表索引）。
+        out.append("local %s = {}" % PROC_TABLE)
         out.append("")
         for pid in proc_ids:
             procedure(procs[pid], ctx0, out)
@@ -1057,6 +1098,8 @@ def compile_work(work, opts=None):
     for sid in sorted(sdict2.keys()):
         st = sdict2[sid]
         url = lua_tostring(st.get("url") or "")
+        if asseturl.is_data_uri(url):
+            url = ""  # 内联资源编译期已落盘，不再把 base64 塞进生成的 Lua
         ext = _ext_of(url, "png")
         center = "nil"
         cp = st.get("centerPoint")
@@ -1076,6 +1119,8 @@ def compile_work(work, opts=None):
     for aid in sorted(adict2.keys()):
         au = adict2[aid]
         url = lua_tostring(au.get("url") or "")
+        if asseturl.is_data_uri(url):
+            url = ""
         ext = _ext_of(url, "mp3")
         audio_entries.append("[%s] = %s" % (q(aid), table_str({
             "id": q(aid), "url": q(url), "file": q("assets/" + aid + "." + ext),
@@ -1148,6 +1193,9 @@ def compile_work(work, opts=None):
                 break
         out[pos:pos] = decl
     src = "\n".join(out) + "\n"
+    src, surrogate_n = sanitize_surrogates(src)
+    if surrogate_n:
+        report["surrogate_escaped"] = surrogate_n
     if ctx0.get("trampoline") and opts.get("leaf_procs"):
         src, leaf_n = _leaf_direct_calls(src)
         report["leaf_procs"] = leaf_n

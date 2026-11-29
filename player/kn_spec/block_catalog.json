@@ -4,6 +4,92 @@
   "callee": "break_loop",
   "isEvent": false
  },
+ "_array_literal": {
+  "args": [],
+  "isEvent": false
+ },
+ "_break_statement": {
+  "args": [],
+  "isEvent": false
+ },
+ "_continue_statement": {
+  "args": [],
+  "isEvent": false
+ },
+ "_execute": {
+  "args": [
+   {
+    "name": "action",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "_object_get": {
+  "args": [
+   {
+    "name": "obj",
+    "type": "any"
+   },
+   {
+    "name": "key",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "_object_literal": {
+  "args": [],
+  "isEvent": false
+ },
+ "_object_set": {
+  "args": [
+   {
+    "name": "obj",
+    "type": "any"
+   },
+   {
+    "name": "key",
+    "type": "any"
+   },
+   {
+    "name": "value",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "_return_statement": {
+  "args": [
+   {
+    "name": "VALUE",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "_variable_get": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   }
+  ],
+  "isEvent": false
+ },
+ "_variable_set": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   },
+   {
+    "name": "VALUE",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
  "add_width_height_scale": {
   "args": [
    {
@@ -93,6 +179,24 @@
    }
   ],
   "callee": "show_choices_and_wait",
+  "isEvent": false
+ },
+ "atob": {
+  "args": [
+   {
+    "name": "encoded",
+    "type": "string"
+   }
+  ],
+  "isEvent": false
+ },
+ "btoa": {
+  "args": [
+   {
+    "name": "data",
+    "type": "string"
+   }
+  ],
   "isEvent": false
  },
  "bump_into": {
@@ -298,6 +402,24 @@
   "callee": "is_face_tilted_towards",
   "isEvent": false
  },
+ "clearInterval": {
+  "args": [
+   {
+    "name": "intervalId",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
+ "clearTimeout": {
+  "args": [
+   {
+    "name": "timeoutId",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
  "clear_all_effects": {
   "args": [],
   "callee": "self_clear_all_effects",
@@ -318,6 +440,19 @@
    {
     "name": "console_log",
     "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "controls_while": {
+  "args": [
+   {
+    "name": "BOOL",
+    "type": "boolean"
+   },
+   {
+    "name": "DO",
+    "type": "input_statement"
    }
   ],
   "isEvent": false
@@ -735,6 +870,24 @@
   "callee": "self_stamp",
   "isEvent": false
  },
+ "isFinite": {
+  "args": [
+   {
+    "name": "value",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "isNaN": {
+  "args": [
+   {
+    "name": "value",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
  "list_append": {
   "args": [
    {
@@ -891,6 +1044,45 @@
   ],
   "isEvent": false
  },
+ "logic_ternary": {
+  "args": [
+   {
+    "name": "condition",
+    "type": "boolean"
+   },
+   {
+    "name": "ifTrue",
+    "type": "any"
+   },
+   {
+    "name": "ifFalse",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "logic_to_boolean": {
+  "args": [
+   {
+    "name": "VALUE",
+    "type": "any"
+   }
+  ],
+  "isEvent": false
+ },
+ "math_add_assign": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   },
+   {
+    "name": "value",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
  "math_arithmetic": {
   "args": [
    {
@@ -903,6 +1095,28 @@
    },
    {
     "name": "B",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
+ "math_decrement": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   }
+  ],
+  "isEvent": false
+ },
+ "math_div_assign": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   },
+   {
+    "name": "value",
     "type": "number"
    }
   ],
@@ -922,6 +1136,28 @@
   "callee": "math_compute",
   "isEvent": false
  },
+ "math_increment": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   }
+  ],
+  "isEvent": false
+ },
+ "math_mod_assign": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   },
+   {
+    "name": "value",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
  "math_modulo": {
   "args": [
    {
@@ -930,6 +1166,19 @@
    },
    {
     "name": "B",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
+ "math_mul_assign": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   },
+   {
+    "name": "value",
     "type": "number"
    }
   ],
@@ -957,6 +1206,19 @@
    },
    {
     "name": "num",
+    "type": "number"
+   }
+  ],
+  "isEvent": false
+ },
+ "math_sub_assign": {
+  "args": [
+   {
+    "name": "VAR",
+    "type": "FieldInput<'a'>"
+   },
+   {
+    "name": "value",
     "type": "number"
    }
   ],
@@ -1544,6 +1806,28 @@
    }
   ],
   "callee": "is_out_of_boundary",
+  "isEvent": false
+ },
+ "parseFloat": {
+  "args": [
+   {
+    "name": "str",
+    "type": "string"
+   }
+  ],
+  "isEvent": false
+ },
+ "parseInt": {
+  "args": [
+   {
+    "name": "str",
+    "type": "string"
+   },
+   {
+    "name": "radix",
+    "type": "10 | 2 | 8 | 16"
+   }
+  ],
   "isEvent": false
  },
  "play_audio": {
@@ -2278,6 +2562,24 @@
   "callee": "self_render_as_text",
   "isEvent": false
  },
+ "setInterval": {
+  "args": [
+   {
+    "name": "callback",
+    "type": "input_statement"
+   }
+  ],
+  "isEvent": false
+ },
+ "setTimeout": {
+  "args": [
+   {
+    "name": "callback",
+    "type": "input_statement"
+   }
+  ],
+  "isEvent": false
+ },
  "set_camera_alpha": {
   "args": [
    {
@@ -2602,6 +2904,10 @@
   "callee": "on_clone_start",
   "isEvent": true
  },
+ "start_on_click": {
+  "args": [],
+  "isEvent": true
+ },
  "stop": {
   "args": [
    {
@@ -2804,6 +3110,14 @@
    }
   ],
   "callee": "repeat_for_range",
+  "isEvent": false
+ },
+ "traverse_number_param": {
+  "args": [],
+  "isEvent": false
+ },
+ "traverse_number_value": {
+  "args": [],
   "isEvent": false
  },
  "update_ranking": {

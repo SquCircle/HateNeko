@@ -468,7 +468,14 @@ function M.list_item(self, args, th)
 end
 
 function M.list_length(self, args, th)
-  return #list_of(args, self, th)
+  -- 官方 listLength（player.main: domain 表）：
+  --   输入通过列表校验 ? list.length : NaN
+  -- 不能走 get_list：它会给任意 key 物化空列表，导致“非列表值”被当成空列表（长度 0）。
+  local key = args.list or args.list_name
+  if type(key) == "table" then return #key end
+  local l = game(th):find_list(key, self, th)
+  if type(l) ~= "table" then return 0 / 0 end
+  return #l
 end
 M.data_length = M.list_length
 
@@ -501,5 +508,92 @@ end
 
 -- 列表相关报告块（官方 data_get/data_item…）别名
 M.list_value = M.list_item
+
+---------------------------------------------------------------- JS 代码视图隐藏块
+-- 官方定义（编辑器 bundle 的 domain 表）：
+--   _execute:        function(e){}                                    空操作
+--   _object_get:     function(e){... [e.key]}                          取对象/数组值
+--   _object_set:     function(e){... [e.key]=e.value; return obj}      设对象/数组值
+--   _array_literal:  function(e){return Object.values(e)}              数组字面量
+--   _object_literal: function(e){for(n=0;e["key"+n];){t[k]=v}}         对象字面量
+--   _variable_get:   function(e){... get(VAR) ...}                     代码视图变量读取
+--   _variable_set:   function(e){... set(VAR, VALUE)}                  代码视图变量赋值
+-- 这些块不在任何积木盒中（否则会重复/破坏积木编辑），但代码视图可产生并运行。
+
+function M._execute(self, args, th)
+  return nil
+end
+
+local function obj_of(args)
+  local o = args.obj
+  if o == nil then o = args.CONSTRUCTOR end
+  return o
+end
+
+function M._object_get(self, args, th)
+  local o = obj_of(args)
+  if type(o) ~= "table" then return nil end
+  local k = args.key
+  if type(k) == "string" then
+    local n = tonumber(k)
+    if n ~= nil and o[n] ~= nil then k = n end
+  end
+  return o[k]
+end
+
+function M._object_set(self, args, th)
+  local o = obj_of(args)
+  if type(o) ~= "table" then return o end
+  local k = args.key
+  if type(k) == "string" then
+    local n = tonumber(k)
+    if n ~= nil then k = n end
+  end
+  o[k] = args.value
+  return o
+end
+
+function M._array_literal(self, args, th)
+  local out = {}
+  local i = 0
+  while true do
+    local v = args["ITEM" .. i]
+    if v == nil then break end
+    out[i + 1] = v
+    i = i + 1
+  end
+  if i > 0 then return out end
+  -- 没有 ITEM 键：按 key 的自然序收集其余参数（兼容 item0/0/1… 命名）
+  local keys = {}
+  for k in pairs(args) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  for _, k in ipairs(keys) do out[#out + 1] = args[k] end
+  return out
+end
+
+function M._object_literal(self, args, th)
+  local out = {}
+  local i = 0
+  while true do
+    local k = args["key" .. i]
+    if k == nil or k == "" then break end
+    if type(k) == "string" then out[k] = args["value" .. i] end
+    i = i + 1
+  end
+  return out
+end
+
+function M._variable_get(self, args, th)
+  local name = tostring(args.VAR or "")
+  local v = th and th.script_vars and th.script_vars[name]
+  if v == nil then return 0 / 0 end  -- 官方 undefined → NaN
+  return v
+end
+
+function M._variable_set(self, args, th)
+  local name = tostring(args.VAR or "")
+  if th and th.script_vars then th.script_vars[name] = args.VALUE end
+  return nil
+end
 
 return M

@@ -219,6 +219,44 @@ function V.eq(a, b)
   return tostring(a) == tostring(b)
 end
 
+-- 官方 logic_compare 的 EQ/NEQ：lodash isEqual（见 player.main 模块 70542 → 18111 → 71848）。
+-- 要点：类型必须一致（"5" ≠ 5）、NaN 等于 NaN、数组逐元素/对象逐键深比较、循环引用安全。
+local function is_equal_walk(a, b, seen)
+  if a == b then return true end
+  local ta, tb = type(a), type(b)
+  if ta ~= tb then return false end
+  if ta == "number" then return a ~= a and b ~= b end
+  if ta ~= "table" then return false end
+  local sa = seen[a]
+  if sa and sa[b] then return true end
+  if not sa then sa = {} seen[a] = sa end
+  sa[b] = true
+  local arr_a, max_a = is_array(a)
+  local arr_b, max_b = is_array(b)
+  if arr_a ~= arr_b then return false end
+  if arr_a then
+    if max_a ~= max_b then return false end
+    for i = 1, max_a do
+      if not is_equal_walk(a[i], b[i], seen) then return false end
+    end
+    return true
+  end
+  local na, nb = 0, 0
+  for k in pairs(a) do if not LIST_META_KEYS[k] then na = na + 1 end end
+  for k in pairs(b) do if not LIST_META_KEYS[k] then nb = nb + 1 end end
+  if na ~= nb then return false end
+  for k, v in pairs(a) do
+    if not LIST_META_KEYS[k] then
+      if not is_equal_walk(v, b[k], seen) then return false end
+    end
+  end
+  return true
+end
+
+function V.is_equal(a, b)
+  return is_equal_walk(a, b, {})
+end
+
 -- 严格相等（≈ JS `===`）：类型必须一致（JS 里 "0" !== 0）
 function V.seq(a, b)
   if type(a) ~= type(b) then return false end

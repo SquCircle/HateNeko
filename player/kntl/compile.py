@@ -17,9 +17,11 @@ import sys
 import threading
 import urllib.request
 
+from . import asseturl
 from . import emit
 from . import spec
 from . import support
+from . import svgrender
 
 
 def _is_svg(data):
@@ -28,20 +30,11 @@ def _is_svg(data):
 
 
 def _svg_intrinsic(text):
-    """SVG 的内在尺寸：width/height 属性，缺则用 viewBox。官方按这个尺寸当纹理大小。"""
-    m = re.search(rb"<svg[^>]*>", text, re.S)
-    tag = m.group(0).decode("utf-8", "ignore") if m else ""
-    w = re.search(r'width="([\d.]+)', tag)
-    h = re.search(r'height="([\d.]+)', tag)
-    if w and h:
-        try:
-            return float(w.group(1)), float(h.group(1))
-        except ValueError:
-            pass
-    vb = re.search(r'viewBox="([-\d.]+)\s+([-\d.]+)\s+([\d.]+)\s+([\d.]+)"', tag)
-    if vb:
-        return float(vb.group(3)), float(vb.group(4))
-    return None
+    """SVG 内在尺寸：用 xml.etree 解析 width/height（含单位/单双引号）与 viewBox。"""
+    try:
+        return asseturl.svg_intrinsic(text)
+    except Exception:
+        return None
 
 
 def _rasterize_svg(svg_path, png_path, w, h):
@@ -64,25 +57,42 @@ def _rasterize_svg(svg_path, png_path, w, h):
         return True
     except Exception:
         pass
-    return False
+    # 最后兜底：内置纯 Python 栅格化（无第三方依赖；覆盖常见形状/路径/内嵌 PNG）
+    try:
+        with open(svg_path, "rb") as f:
+            png, _w, _h = svgrender.render_png(f.read())
+        with open(png_path, "wb") as f:
+            f.write(png)
+        return os.path.exists(png_path) and os.path.getsize(png_path) > 0
+    except Exception:
+        return False
 
 
 def _maybe_convert_svg(path_noext, data, quiet=False):
-    """下载到的是 SVG → 存 .svg 旁挂文件 + 按内在尺寸栅格化成 .png。返回新的目标文件路径。"""
+    """SVG 数据 → 同尺寸 PNG（rsvg/cairosvg/内置栅格化）。失败返回 None。"""
     if not _is_svg(data):
         return None
+    try:
+        size = _svg_intrinsic(data)
+    except Exception:
+        size = None
+    if not size:
+        return None
+    png_path = path_noext + ".png"
     svg_path = path_noext + ".svg"
     with open(svg_path, "wb") as f:
         f.write(data)
-    size = _svg_intrinsic(data)
-    if not size:
-        return svg_path
-    png_path = path_noext + ".png"
     ok = _rasterize_svg(svg_path, png_path, size[0], size[1])
+    try:
+        os.remove(svg_path)
+    except OSError:
+        pass
+    if not ok:
+        return None
     if not quiet:
-        print("  SVG %s → PNG %dx%d %s" % (os.path.basename(path_noext), int(round(size[0])),
-                                           int(round(size[1])), "✓" if ok else "✗ 转换失败"))
-    return png_path if ok else svg_path
+        print("  SVG %s → PNG %dx%d ✓" % (os.path.basename(path_noext),
+                                         int(round(size[0])), int(round(size[1]))))
+    return png_path
 
 
 def _ext_of(url, default):
@@ -100,12 +110,14 @@ def collect_assets(work):
         url = st.get("url") or ""
         if not url:
             continue
-        out.append((sid, url, _ext_of(url, "png"), "assets/%s.%s" % (sid, _ext_of(url, "png"))))
+        ext = asseturl.url_ext(url, "png")
+        out.append((sid, url, ext, "assets/%s.%s" % (sid, ext)))
     for aid, au in ((work.get("audios") or {}).get("audiosDict") or {}).items():
         url = au.get("url") or ""
         if not url:
             continue
-        out.append((aid, url, _ext_of(url, "mp3"), "assets/%s.%s" % (aid, _ext_of(url, "mp3"))))
+        ext = asseturl.url_ext(url, "mp3")
+        out.append((aid, url, ext, "assets/%s.%s" % (aid, ext)))
     return out
 
 
@@ -125,6 +137,27 @@ def sync_assets(work, assets_dir, workers=12, timeout=40, quiet=False):
 
         def fetch(pair):
             ident, url, path = pair
+            # data URI：本地解码（不需要网络；base64/百分号编码都支持）
+            if asseturl.is_data_uri(url):
+                mime, data = asseturl.parse_data_uri(url)
+                if not data:
+                    with lock:
+                        failed.append((ident, url, "data URI 解码失败"))
+                    return
+                if (mime or "").startswith("image/svg"):
+                    ok = _maybe_convert_svg(os.path.splitext(path)[0], data, quiet)
+                    if not ok:
+                        with lock:
+                            failed.append((ident, url, "SVG 栅格化失败"))
+                        return
+                else:
+                    with open(path, "wb") as f:
+                        f.write(data)
+                with lock:
+                    idx["n"] += 1
+                    if not quiet:
+                        print("  内联 %s … %d KB" % (ident[:8], len(data) // 1024))
+                return
             last = None
             for _ in range(3):
                 try:
@@ -255,6 +288,19 @@ def available_works():
     return out
 
 
+def _json_safe(v):
+    """递归清洗报告里的孤立 UTF-16 代理（报告可能带作品原文）。"""
+    if isinstance(v, str):
+        if any(0xD800 <= ord(c) <= 0xDFFF for c in v):
+            return "".join("?" if 0xD800 <= ord(c) <= 0xDFFF else c for c in v)
+        return v
+    if isinstance(v, dict):
+        return {_json_safe(k): _json_safe(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_json_safe(x) for x in v]
+    return v
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="kntl.compile",
@@ -315,11 +361,15 @@ def main(argv=None):
         print("编译错误：%s" % e, file=sys.stderr)
         return 1
 
+    if report.get("surrogate_escaped"):
+        print("警告：源码含 %d 个孤立 UTF-16 代理（已替换为 ? 防止写出失败）"
+              % report["surrogate_escaped"], file=sys.stderr)
+
     unsupported = support.unsupported_types_in_work(work)
     report["unsupported"] = unsupported
     if args.report_json:
         with open(args.report_json, "w", encoding="utf-8") as f:
-            json.dump({k: report.get(k, {}) for k in ("hats", "calls", "unknown", "literals", "unsupported")},
+            json.dump(_json_safe({k: report.get(k, {}) for k in ("hats", "calls", "unknown", "literals", "unsupported")}),
                       f, ensure_ascii=False)
 
     if out_path:
@@ -346,6 +396,39 @@ def main(argv=None):
 
     if args.repair_svg:
         repair_svgs(work, assets_dir)
+
+    if args.no_assets:
+        # 离线编译：不下载网络素材，但 base64/内联素材必须转换（否则作品里的内联资源全不可用）
+        inline = [it for it in collect_assets(work) if asseturl.is_data_uri(it[1])]
+        if inline:
+            got, failed = 0, []
+            # 只处理内联素材
+            root = os.path.join(assets_dir, "assets")
+            os.makedirs(root, exist_ok=True)
+            for ident, url, ext, rel in inline:
+                path = os.path.join(assets_dir, rel)
+                if os.path.exists(path) and os.path.getsize(path) > 0:
+                    continue
+                mime, data = asseturl.parse_data_uri(url)
+                if not data:
+                    failed.append((ident, url, "data URI 解码失败"))
+                    continue
+                if (mime or "").startswith("image/svg"):
+                    ok = _maybe_convert_svg(os.path.splitext(path)[0], data)
+                    if not ok:
+                        failed.append((ident, url, "SVG 栅格化失败"))
+                    else:
+                        got += 1
+                else:
+                    with open(path, "wb") as f:
+                        f.write(data)
+                    got += 1
+            if failed:
+                for ident, url, why in failed[:10]:
+                    print("  ✗ %s（%s）" % (ident, why), file=sys.stderr)
+                print("内联素材转换失败，编译失败", file=sys.stderr)
+                return 1
+        return 0
 
     if not args.no_assets:
         have, got, failed = sync_assets(work, assets_dir)

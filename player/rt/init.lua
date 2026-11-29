@@ -42,6 +42,8 @@ local _modules = {
   { name = "rt.impl.screen", mod = require("rt.impl.screen") },
   { name = "rt.impl.audio", mod = require("rt.impl.audio") },
   { name = "rt.impl.ui", mod = require("rt.impl.ui") },
+  -- JS 代码视图隐藏块（atob/btoa/parseInt/复合赋值…）
+  { name = "rt.impl.js", mod = require("rt.impl.js") },
   { name = "rt.impl.aliases", mod = alias_mod },
 }
 local impl, _reg = registry.build(_modules)

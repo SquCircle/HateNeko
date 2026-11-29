@@ -111,8 +111,9 @@ function M.logic_compare(self, args)
     if op == "GT" or op == ">" then return a > b end
     if op == "GTE" or op == ">=" then return a >= b end
   end
-  if op == "EQ" or op == "===" then return V.eq(a, b) end
-  if op == "NEQ" or op == "!==" then return not V.eq(a, b) end
+  -- 官方 EQ/NEQ = lodash isEqual（严格深比较；宽松数值化只用于 LT/GT 等原生比较）
+  if op == "EQ" or op == "===" then return V.is_equal(a, b) end
+  if op == "NEQ" or op == "!==" then return not V.is_equal(a, b) end
   local f = COMPARE_JS[op]
   if not f then return false end
   return f(a, b) and true or false
@@ -274,5 +275,17 @@ end
 -- 官方两个下拉都支持特殊值：--self / --screen / --mouse / --edge(-top/bottom/left/right) / camp_* / 角色 UUID。
 -- 曾经只读 args.sprite 且把 --self 当成"鼠标点自己" → 碰到"下边缘"永远为假，
 -- 于是 now 里的雪花/通知克隆体永远不退出循环（90 秒攒下 281 个克隆、494 条线程，越跑越卡）。
+
+-- 官方隐藏块（代码视图可产生，积木盒没有）：
+--   logic_ternary:   function(e){return e.condition ? e.ifTrue : e.ifFalse}
+--   logic_to_boolean:function(e){return Boolean(e.VALUE)}
+function M.logic_ternary(self, args)
+  if V.js_boolean(args.condition) then return args.ifTrue end
+  return args.ifFalse
+end
+
+function M.logic_to_boolean(self, args)
+  return V.js_boolean(args.VALUE)
+end
 
 return M

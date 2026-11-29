@@ -197,6 +197,16 @@ function Game:set_var(key, value, entity, thread, create_in)
   return value
 end
 
+-- 只查询、不物化：找不到时返回 nil（list_length 需要区分“真列表”和“非列表”）
+function Game:find_list(key, entity, thread)
+  key = self:resolve_var_key(key)
+  if key == nil then return nil end
+  local scope = self:scope_of(key, entity, thread)
+  local l = scope[key]
+  if type(l) == "table" then return l end
+  return nil
+end
+
 function Game:get_list(key, entity, thread)
   key = self:resolve_var_key(key)
   if key == nil then return {} end

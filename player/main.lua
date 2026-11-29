@@ -16,6 +16,7 @@ local rt = require("rt.init")
 local LoveHost = require("rt.host.love")
 
 local loading = true
+local load_failed = false   -- works/<name>.lua 加载失败：没有 rt.game，update/draw 都要走失败态
 local progress = 0
 local halted, halt_done = false, false   -- 报错级日志后停止作品运行（RE 可重启恢复）
 local diag = nil        -- STARTUP.diag = true 时装载（rt/host/diag.lua）
@@ -62,6 +63,7 @@ function love.load(args)
   if not ok or type(work) ~= "table" then
     host:log("加载作品失败：works/" .. tostring(name) .. ".lua → " .. tostring(work), "warn")
     loading = false
+    load_failed = true
     return
   end
 
@@ -351,6 +353,7 @@ end
 
 function love.update(dt)
   shot_tick()
+  if load_failed then return end
   if loading then
     if atui.available then atui.loading_update(dt) end
     -- 分批加载资源；全部就绪后才发绿旗，作品脚本才真正开始
@@ -375,6 +378,11 @@ function love.update(dt)
     end
     return
   end
+  if not rt.game then
+    -- 作品模块加载失败（love.load 已记录原因）：没有 game 可 step，
+    -- 否则 rt.step 里 rt.game.sched 会以 "index field 'game' (a nil value)" 崩溃。
+    return
+  end
   local _t0 = love.timer.getTime()
   rt.step(dt)
   _G.__KN_PERF = _G.__KN_PERF or {}
@@ -383,6 +391,14 @@ function love.update(dt)
 end
 
 function love.draw()
+  if load_failed then
+    love.graphics.clear(0.08, 0.09, 0.12)
+    pcall(function() love.graphics.setNewFont(20) end)
+    love.graphics.setColor(1, 1, 1)
+    love.graphics.printf("作品加载失败：请查看日志页（works/ 模块加载失败）", 0,
+      love.graphics.getHeight() * 0.45, love.graphics.getWidth(), "center")
+    return
+  end
   if loading then
     if atui.available and atui.draw_loading(progress) then return end
     -- AtUI 初始化失败时回退旧加载界面
