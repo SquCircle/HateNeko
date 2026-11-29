@@ -33,3 +33,7 @@ love player
 
 `--key-sim`：包内键盘面板（WASD/方向键）默认显示；**右上角 KEY 开关**随时切换显隐。
 `--diag`：写入 `diag.on`，真机逐帧取证。
+
+## 友情链接
+
+- **[NekoC](https://github.com/NekoX-Lab/NekoC)**：允许使用ts/js编写KN作品并编译的工具链；包含更快速的KN播放器。
